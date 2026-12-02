@@ -479,7 +479,7 @@ function render() {
       var b = document.createElement("button");
       b.textContent = "下载 " + sanitize(p.name) + ".conf";
       b.addEventListener("click", function () {
-        download(new Blob([buildConf(p)], { type: "text/plain" }), sanitize(p.name) + ".conf");
+        download(new Blob([buildConf(p)], { type: "application/octet-stream" }), sanitize(p.name) + ".conf");
       });
       btns.appendChild(b);
       card.appendChild(btns);
