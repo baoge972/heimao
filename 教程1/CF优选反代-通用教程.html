@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CF 优选反代 · 通用教程</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--text:#c9d1d9;--head:#58a6ff;--code:#010409;--border:#30363d;--btn:#21262d;--btnh:#30363d;--ok:#2ea043;--warn:#d29922;--hl:#79c0ff;--danger:#f85149}
+*{box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.65;margin:0;padding:20px}
+.wrap{max-width:900px;margin:0 auto;background:var(--panel);padding:36px;border-radius:10px;border:1px solid var(--border);box-shadow:0 4px 20px rgba(0,0,0,.5)}
+h1,h2,h3{color:var(--head);border-bottom:1px solid var(--border);padding-bottom:8px;margin-top:32px}
+h1{margin-top:0;font-size:1.9em;text-align:center;border:none}
+h2{font-size:1.32em}h3{font-size:1.12em}
+p,ul,ol{margin-bottom:14px}li{margin-bottom:9px}
+.hl{color:var(--hl);font-weight:bold}
+code{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;background:rgba(110,118,129,.4);padding:2px 6px;border-radius:4px;font-size:90%}
+pre{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:13.5px;line-height:1.5;margin:0;padding:18px;overflow-x:auto;color:#e6edf3;white-space:pre;tab-size:2}
+.cab{position:relative;background:var(--code);border:1px solid var(--border);border-radius:6px;margin:16px 0}
+.copy{position:absolute;top:8px;right:8px;background:var(--btn);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 12px;font-size:12px;cursor:pointer;z-index:2}
+.copy:hover{background:var(--btnh)}.copy.done{background:var(--ok);color:#fff;border-color:var(--ok)}
+.note{background:rgba(88,166,255,.1);border-left:4px solid var(--head);padding:12px 16px;border-radius:4px;margin:20px 0;font-size:.95em}
+.warn{background:rgba(210,153,34,.1);border-left:4px solid var(--warn);padding:12px 16px;border-radius:4px;margin:20px 0;color:#e3b341;font-size:.95em}
+.danger{background:rgba(248,81,73,.1);border-left:4px solid var(--danger);padding:12px 16px;border-radius:4px;margin:20px 0;color:#ff9492;font-size:.95em}
+table{width:100%;border-collapse:collapse;margin:16px 0;font-size:.94em}
+th,td{border:1px solid var(--border);padding:9px 12px;text-align:left}
+th{background:var(--btn);color:var(--head)}
+.chain{background:var(--code);border:1px solid var(--border);border-radius:6px;padding:16px;text-align:center;color:var(--hl);font-family:ui-monospace,monospace;font-size:13px;margin:18px 0;overflow-x:auto}
+.q{background:var(--btn);border-radius:6px;padding:10px 14px;margin:12px 0;font-size:.93em;color:#adbac7}
+.badge{display:inline-block;background:rgba(46,160,67,.18);color:#56d364;border:1px solid var(--ok);border-radius:20px;padding:2px 12px;font-size:.85em}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>CF 优选反代 · 通用教程</h1>
+<p style="text-align:center;color:var(--muted-foreground,#8b949e)">适用场景：境外免费虚拟机 / 面板主机 + <strong>非标端口</strong> + <strong>纯 HTTP</strong>，国内打开慢或打不开 <span class="badge">已实战验证</span></p>
+
+<div class="chain">
+国内用户 → https://你的域名 → CF 优选 IP → Worker → http://源站域名:端口 → 页面 / 音频全通
+</div>
+
+<div class="note">
+<strong>方案名：CF 优选反代。</strong>核心是三层：<strong>①</strong> Worker 反代到源站；<strong>②</strong> 自定义域 + 路由给 Worker 一个国内能开的入口；<strong>③</strong> CNAME 优选 IP 走快速节点。再靠 Worker 改写页面里的绝对地址，解决 HTTPS 页面加载 HTTP 资源被拦截（Mixed Content）导致音频/图片失效的问题。
+</div>
+
+<h2>零、先判断你的情况能不能用</h2>
+<ul>
+<li>✅ 源站是 <code>http://域名:端口</code>（HTTP + 非标端口）</li>
+<li>✅ 你有<strong>自己的域名</strong>，且能把 NS 托管到 Cloudflare（用于绑自定义域）</li>
+<li>✅ 域名解析后台能改 <code>CNAME</code> 和 <code>A</code> 记录</li>
+</ul>
+<div class="danger">
+<strong>走不通的情况：</strong>域名只能加 A 记录、不能改 NS、解析由平台自动管理（例如平台白送的 <code>xxx.noblehost.cc</code> 子域名）——这种没有自定义域可绑，本方案不适用。
+</div>
+
+<h2>一、准备四个变量</h2>
+<table>
+<tr><th>变量</th><th>含义</th><th>本次实例</th></tr>
+<tr><td><code>SELF</code></td><td>你绑到 Worker 的自定义域（https）</td><td><code>ql.你的域名.com</code></td></tr>
+<tr><td><code>HOST</code></td><td>源站域名（不是裸 IP，避免 1003 报错）</td><td><code>music.noblehost.cc</code></td></tr>
+<tr><td><code>PORT</code></td><td>源站端口</td><td><code>30320</code></td></tr>
+<tr><td><code>IP</code></td><td>源站解析的真实 IP（用于兜底替换）</td><td><code>5.175.222.202</code></td></tr>
+</table>
+
+<h2>二、Worker 通用代码（顶部改四个变量即可）</h2>
+<p>进入 Cloudflare 控制台 → <strong>Workers &amp; Pages</strong> → 创建 Worker → <strong>编辑代码</strong>，全选覆盖为下面这段。</p>
+<div class="cab">
+<button class="copy" onclick="cp(this)">复制代码</button>
+<pre><code>// ===== CF 优选反代 · 通用模板 =====
+// 只改下面四个值，其余不用动
+const CFG = {
+  self : "ql.你的域名.com",       // ① 你绑到 Worker 的自定义域
+  host : "music.noblehost.cc",   // ② 源站域名（不要用裸 IP）
+  port : "30320",                // ③ 源站端口
+  ip   : "5.175.222.202",        // ④ 源站真实 IP（没有就留空字符串 ""）
+};
+
+addEventListener("fetch", e =&gt; e.respondWith(handle(e.request)));
+
+async function handle(request) {
+  // 1) 改写请求：指向源站的 http + 非标端口
+  const url = new URL(request.url);
+  url.protocol = "http:";
+  url.hostname = CFG.host;
+  url.port = CFG.port;
+
+  // 2) 禁止压缩——否则文本是乱码，没法替换地址
+  const h = new Headers(request.headers);
+  h.set("Accept-Encoding", "identity");
+
+  const res = await fetch(new Request(url.toString(), {
+    method: request.method,
+    headers: h,
+    body: ["GET", "HEAD"].includes(request.method) ? null : request.body,
+    redirect: "manual",
+  }));
+
+  const out = new Headers(res.headers);
+
+  // 3) 处理 302 跳转：地址换回我们自己的 https 域，防止跳回慢链路
+  const loc = out.get("Location");
+  if (loc) out.set("Location", loc.replace(/https?:\/\/[^/]+/, "https://" + CFG.self));
+
+  // 4) 只改文本响应（HTML/JS/CSS/JSON）；音频/图片等二进制原样放行
+  const ct = res.headers.get("Content-Type") || "";
+  if (/text\/|javascript|json|xml/i.test(ct)) {
+    let body = await res.text();
+    const esc = CFG.host.replace(/\./g, "\\.");
+    // 覆盖三种绝对地址写法：域名:端口 / 域名 / 裸IP:端口
+    const rules = [
+      new RegExp("https?://" + esc + ":" + CFG.port, "g"),
+      new RegExp("https?://" + esc, "g"),
+    ];
+    if (CFG.ip) rules.push(new RegExp("https?://" + CFG.ip + ":" + CFG.port, "g"));
+    rules.forEach(re =&gt; { body = body.replace(re, "https://" + CFG.self); });
+
+    out.delete("Content-Length");    // 长度变了，旧值会让页面错乱
+    out.delete("Content-Encoding");  // 已按 identity 取回
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: out });
+  }
+
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
+}</code></pre>
+</div>
+<p>点击「保存并部署」。</p>
+
+<h2>三、绑定自定义域 + 路由（真正的入口）</h2>
+<div class="warn">
+注意：入口是这里绑的<strong>自定义域名</strong>，不是 <code>xxx.workers.dev</code>——后者在国内基本打不开。Worker 里代码怎么写都改变不了入口，入口只由这一步决定。
+</div>
+<ol>
+<li>Worker 页面 → <strong>设置</strong> → <strong>触发器</strong></li>
+<li><strong>自定义域</strong> → 添加 → 填 <code>ql.你的域名.com</code></li>
+<li><strong>路由</strong> → 添加 → 路由填 <code>ql.你的域名.com/*</code>，区域选你的主域名</li>
+</ol>
+
+<h2>四、DNS 配置（两张记录，别填错）</h2>
+<table>
+<tr><th>用途</th><th>类型</th><th>名称</th><th>记录值</th><th>代理状态</th></tr>
+<tr><td>入站加速</td><td>CNAME</td><td><code>ql</code></td><td><code>cf.090227.xyz</code>（或你用的优选 IP 域名）</td><td><strong>仅 DNS（灰云）</strong></td></tr>
+</table>
+<div class="danger">
+<strong>千万别把青龙/源站地址填进 CNAME 记录值！</strong>源站地址只写在第一步的 Worker 代码里。CNAME 的目标只能是优选 IP 域名。
+</div>
+<div class="note">
+若你源站的绝对地址里还可能带裸 IP（如 <code>http://5.175.222.202:30320/...</code>），代码里 <code>CFG.ip</code> 会把它也替换掉；没有就填空字符串。
+</div>
+
+<h2>五、测试与排错</h2>
+<ol>
+<li>浏览器打开 <code>https://ql.你的域名.com</code></li>
+<li><strong>Ctrl+F5 强制刷新</strong>——必须做，否则浏览器还缓存着旧的 JS，音频照样坏</li>
+<li>页面能开、链接不带端口、音频能播 = 成功</li>
+</ol>
+
+<div class="q"><strong>症状：页面能开，但音频报「这个音频格式浏览器不支持」</strong><br>
+→ 九成是 Mixed Content：右键复制音频链接，若以 <code>http://</code> 开头即为拦截。确认第一步代码第 4 段的替换规则命中了它；换域名/端口后要同步改 <code>CFG</code> 四个变量，再 Ctrl+F5。</div>
+
+<div class="q"><strong>被混淆屏蔽拦住、按不了 F12？</strong><br>
+→ 右上角 <strong>⋮ → 更多工具 → 开发者工具</strong>；或先开一个空白页按 F12 打开控制台，再在地址栏输入网址。</div>
+
+<h2>六、代码为什么这么写（改前必读）</h2>
+<table>
+<tr><th>代码段</th><th>作用 / 不写的后果</th></tr>
+<tr><td><code>protocol/hostname/port</code> 改写</td><td>把请求转到源站的 HTTP + 非标端口</td></tr>
+<tr><td><code>Accept-Encoding: identity</code></td><td>源站若 gzip，JS 变成乱码无法替换地址</td></tr>
+<tr><td>Worker 用源站<strong>域名</strong>不用裸 IP</td><td>CF 直接 fetch 裸 IP 会报 <code>Error 1003</code></td></tr>
+<tr><td>文本替换 + 二进制放行</td><td>把 http 绝对地址换成 https 解决拦截；mp3 不能当文本改否则损坏</td></tr>
+<tr><td>删 <code>Content-Length</code> / <code>Content-Encoding</code></td><td>替换后内容长度变了，沿用旧头会页面错乱</td></tr>
+<tr><td>处理 <code>Location</code></td><td>源站 302 时防止跳回带端口的慢地址</td></tr>
+</table>
+
+<h2>七、通用性说明</h2>
+<p>本模板的<strong>框架部分</strong>（反代、禁压缩、文本替换、二进制放行）对任何「HTTP+非标端口」源站都通用，换站只需改顶部四个变量。唯一可能要微调的是<strong>地址替换规则</strong>——若新站点生成的绝对地址是别的形式（如 <code>//域名/...</code>、不带端口、不同协议），照着第 4 段的 <code>rules</code> 数组再加一条正则即可。</p>
+
+<div class="note">
+本教程对应实战：NobleHost 免费虚拟主机 <code>http://music.noblehost.cc:30320/</code>，2026-12-10 配置成功，页面与音频均正常。
+</div>
+
+</div>
+<script>
+function cp(btn){
+  const code = btn.parentElement.querySelector('code').innerText;
+  navigator.clipboard.writeText(code).then(()=>{
+    const t = btn.innerText;
+    btn.innerText = '已复制!'; btn.classList.add('done');
+    setTimeout(()=>{ btn.innerText = t; btn.classList.remove('done'); }, 2000);
+  }).catch(()=>{ alert('复制失败，请手动选中复制'); });
+}
+</script>
+</body>
+</html>
